@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "setup": "",
-    "run": "",
+    "run": "python3 tools/kostadev_status.py",
     "teardown": ""
   }
 }
