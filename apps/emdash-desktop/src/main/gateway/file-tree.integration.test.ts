@@ -124,6 +124,20 @@ describe.each([undefined, 'test-remote'])('file tree end to end (host=%s)', (ssh
     });
   });
 
+  it('tracks a folder moved between two open directories through the native watcher', async () => {
+    const { store, at, open } = await setup({ nativeWatcher: true });
+    await open(at('src'), at('dest'));
+    const before = at('src/moving');
+    const after = at('dest/moving');
+    await mkdir(before);
+    await vi.waitFor(() => expect(store.nodes.has(before)).toBe(true), { timeout: 5000 });
+    await rename(before, after);
+    await vi.waitFor(() => {
+      expect(store.nodes.has(before)).toBe(false);
+      expect(store.nodes.has(after)).toBe(true);
+    }, { timeout: 5000 });
+  });
+
   it('does not list a remembered folder underneath a collapsed folder', async () => {
     const { store, at, open } = await setup();
     store.setExpandedPaths([at('src/deep')]);

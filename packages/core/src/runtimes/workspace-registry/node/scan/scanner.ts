@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import { noopLogger, type Logger } from '@emdash/shared/logger';
 import { systemClock, type Clock } from '@emdash/shared/scheduling';
+import { isGitDiscoveryMiss } from '#primitives/git/api';
+import { ExecError } from '#services/exec/api';
 import { nativePathIdentityKey } from '#primitives/path/api';
 import type { WorkspaceGitObservations } from '../../api/schemas';
 import type { RegistryGitContext } from '../git-context';
@@ -31,6 +33,8 @@ export type ScanLanding = {
   list(): DurableWorkspaceRecord[];
   /** Patch one record's observation columns. A record deleted mid-scan stays deleted. */
   observation(id: string, patch: Partial<DurableWorkspaceRecord>, now: number): Promise<void>;
+  /** Recheck a Git discovery miss against the current registration and disk. */
+  recoverDirectory(id: string, path: string, now: number): Promise<boolean>;
   /** Adopted records follow the disk (deleted); registered records survive as missing. */
   vanished(id: string, now: number): Promise<void>;
   /** False when the id or path got claimed while the scan observed. */
@@ -249,6 +253,13 @@ export class RegistryScanner {
     try {
       listings = await listRepositoryWorktrees(this.git, repository.path);
     } catch (error) {
+      if (
+        error instanceof ExecError &&
+        isGitDiscoveryMiss(error) &&
+        (await this.landing.recoverDirectory(repository.id, repository.path, now))
+      ) {
+        return settled;
+      }
       // Positive assertion: an unscannable repository degrades its own observations and
       // asserts nothing about its worktrees.
       this.logger.warn?.(

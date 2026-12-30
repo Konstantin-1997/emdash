@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 import { err, ok, type Result } from '@emdash/shared';
 import { KeyedMutex } from '@emdash/shared/concurrency';
@@ -463,6 +464,7 @@ export class WorkspaceRegistryRuntime {
       get: (id) => this.store.get(id) ?? undefined,
       list: () => this.store.list(),
       observation: (id, patch, now) => this.applyObservation(id, patch, now),
+      recoverDirectory: (id, path, now) => this.recoverDirectory(id, path, now),
       vanished: (id, now) => this.applyVanished(id, now),
       adoption: (record) => this.applyAdoption(record),
       refreshConfig: async (id, workspacePath) => {
@@ -1943,6 +1945,32 @@ export class WorkspaceRegistryRuntime {
 
   scanHost(): Promise<void> {
     return this.scanner.scanHost();
+  }
+
+  private recoverDirectory(id: string, workspacePath: string, now: number): Promise<boolean> {
+    return this.enqueue(async () => {
+      const current = this.store.get(id);
+      if (
+        current?.kind !== 'repository' ||
+        current.path !== workspacePath ||
+        this.store.list().some((record) => record.parentId === id)
+      ) return false;
+
+      // Broken metadata, including a dangling gitfile, still belongs to the repository.
+      try {
+        await lstat(path.join(workspacePath, '.git'));
+        return false;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return false;
+      }
+      if (!(await isDirectory(workspacePath))) return false;
+      const inspection = await this.inspector(workspacePath);
+      if (inspection.kind !== 'directory' || (await this.keepsIdentity(current, inspection))) {
+        return false;
+      }
+      await this.refreshRegistration(current, { kind: 'directory', parentId: null, gitAdminName: null }, now);
+      return true;
+    });
   }
 
   /**

@@ -64,6 +64,7 @@ function fakeLanding(records: DurableWorkspaceRecord[]): { landing: ScanLanding;
       log.observationPatches.set(id, patches);
       log.events.push(`observation:${id}`);
     },
+    recoverDirectory: async () => false,
     vanished: async (id) => {
       log.vanished.push(id);
     },

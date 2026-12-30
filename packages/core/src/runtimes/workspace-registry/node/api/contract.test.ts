@@ -700,6 +700,38 @@ describe('workspace registry contract', () => {
     expect(absent).toEqual({ success: true, data: undefined });
   });
 
+  it('repairs a registered repository after its Git metadata is removed', async () => {
+    const repoPath = await makeRepo(root, 'repo');
+    await wire.client.createWorkspace({ workspaceId: 'ws-repo', path: repoPath });
+    await fs.rename(path.join(repoPath, '.git'), path.join(root, 'saved-git'));
+    for (let pass = 0; pass < 2; pass++) {
+      expect(await wire.client.refresh({ workspaceId: 'ws-repo' })).toMatchObject({ success: true });
+      expect((await listRecords())['ws-repo']).toMatchObject({
+        kind: 'directory', path: repoPath, git: null, observedStatus: 'present',
+      });
+    }
+  });
+
+  it('preserves the parent of a registered worktree after a Git discovery miss', async () => {
+    const repoPath = await makeRepo(root, 'repo');
+    await wire.client.createWorkspace({ workspaceId: 'ws-repo', path: repoPath });
+    const child = await makeWorktree(repoPath, root, 'child');
+    await wire.client.createWorkspace({ workspaceId: 'ws-child', path: child });
+    await fs.rename(path.join(repoPath, '.git'), path.join(root, 'saved-git'));
+    await wire.client.refresh({ workspaceId: 'ws-repo' });
+    const records = await listRecords();
+    expect(records['ws-repo']).toMatchObject({ kind: 'repository' });
+    expect(records['ws-child']).toMatchObject({ kind: 'worktree', parentId: 'ws-repo' });
+  });
+
+  it('keeps the repository identity when Git metadata is damaged', async () => {
+    const repoPath = await makeRepo(root, 'repo');
+    await wire.client.createWorkspace({ workspaceId: 'ws-repo', path: repoPath });
+    await fs.rename(path.join(repoPath, '.git', 'HEAD'), path.join(root, 'saved-head'));
+    await wire.client.refresh({ workspaceId: 'ws-repo' });
+    expect((await listRecords())['ws-repo']).toMatchObject({ kind: 'repository' });
+  });
+
   it('refresh observes git state with untracked lines counted as additions', async () => {
     const repoPath = await makeRepo(root, 'repo');
     const worktreePath = await makeWorktree(repoPath, root, 'wt-1');
