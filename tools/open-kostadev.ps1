@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Project, [string]$Task)
+param([Parameter(Mandatory)][string]$Project, [string]$Task, [switch]$Shell)
 $ErrorActionPreference = 'Stop'
 try {
     Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
@@ -23,6 +23,30 @@ try {
     }
     Open-Button "Open project $Project"
     if ($Task) { Open-Button "Open task $Task" }
+    if ($Shell) {
+        $limit = (Get-Date).AddSeconds(15)
+        do {
+            $nameProperty = [Windows.Automation.AutomationElement]::NameProperty
+            $typeProperty = [Windows.Automation.AutomationElement]::ControlTypeProperty
+            $tabQuery = [Windows.Automation.AndCondition]::new(
+                [Windows.Automation.PropertyCondition]::new($nameProperty, 'Terminals'),
+                [Windows.Automation.PropertyCondition]::new($typeProperty, [Windows.Automation.ControlType]::TabItem))
+            $proc = Get-Process -Name Emdash | Where-Object { $_.MainWindowTitle -eq 'Emdash' -and $_.Path -eq $exe } | Select-Object -First 1
+            if ($proc) {
+                $window = [Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+                $tab = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $tabQuery)
+            }
+            if ($tab) {
+                $tab.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+                Start-Sleep -Milliseconds 400
+                $empty = $window.FindFirst([Windows.Automation.TreeScope]::Descendants,
+                    [Windows.Automation.PropertyCondition]::new($nameProperty, 'No terminals yet'))
+                if ($empty) { Open-Button 'New terminal' }
+                break
+            }
+            Start-Sleep -Milliseconds 250
+        } while ((Get-Date) -lt $limit)
+    }
 } catch {
     Add-Type -AssemblyName PresentationFramework
     [void][Windows.MessageBox]::Show($_.Exception.Message, 'KostaDev')
