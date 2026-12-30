@@ -29,6 +29,21 @@ def snapshot():
     for scope, args in [("User services", ["--user"]), ("System services", [])]:
         show(scope, ["systemctl", *args, "list-units", "--type=service", "--all",
                      "--no-pager", "--plain", "--no-legend", "--state=running,failed"])
+    probe = Path.home() / "monitoring/textfile/komsa_watchdog.prom"
+    if probe.is_file():
+        try:
+            values = dict(line.split() for line in probe.read_text().splitlines()
+                          if line.startswith(("komsa_watchdog_last_check_timestamp_seconds ",
+                                              "komsa_ssh_reachable ", "komsa_tailscale_reachable ")))
+            age = int(time.time() - float(values["komsa_watchdog_last_check_timestamp_seconds"]))
+            print(f"\nKomsa watchdog (last sample {age}s ago)")
+            if 0 <= age <= 300:
+                for key in ("komsa_ssh_reachable", "komsa_tailscale_reachable"):
+                    print(key, {"1": "up", "0": "down"}.get(values.get(key), "unknown"))
+            else:
+                print("Stale sample: current status unknown")
+        except (OSError, ValueError, KeyError) as error:
+            print(f"Komsa watchdog unavailable: {error}")
     if "microsoft" in platform.release().lower():
         powershell = Path("/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe")
         show("Komsa Windows services", [str(powershell), "-NoProfile", "-NonInteractive",
